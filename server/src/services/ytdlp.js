@@ -429,10 +429,16 @@ export function streamDownload(url, formatId, type, res, onHeaders, useProxy = f
       const directUrl = parts[1];
       const cookies = parts[2] || '';
       const headers = {
-        'Cookie': cookies,
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        'Referer': url
+        'Referer': url,
+        // Sites behind Bunny Shield (e.g. Pimpbunny) return 403 unless the
+        // request looks like a browser media request and sends Accept-Language.
+        'Accept': '*/*',
+        'Accept-Language': 'en-US,en;q=0.9'
       };
+      if (cookies) {
+        headers['Cookie'] = cookies;
+      }
 
       if (!isAudioOnly && (!opts || (opts.start == null && opts.end == null))) {
         console.log(`[Process] Streaming direct URL on-the-fly: ${directUrl.substring(0, 60)}...`);
@@ -466,7 +472,7 @@ export function streamDownload(url, formatId, type, res, onHeaders, useProxy = f
           
           // Step 3: Use FFmpeg with the proxy URL — it will send Range requests to seek efficiently
           const trimmedTempFile = path.join(TEMP_DIR, `vfetch_trimmed_${tempId}.${ext}`);
-          const ffArgs = [];
+          const ffArgs = ['-hide_banner', '-loglevel', 'error'];
 
           if (opts && opts.start != null && opts.end != null) {
             const start = formatSeconds(opts.start);
@@ -491,7 +497,9 @@ export function streamDownload(url, formatId, type, res, onHeaders, useProxy = f
             
             ffProc.on('close', (code) => {
               if (code !== 0) {
-                rejectFF(new Error(`FFmpeg trim failed (code ${code}): ${ffError.substring(0, 300)}`));
+                console.error('[Process] FFmpeg Range proxy stderr:', ffError);
+                const tail = ffError.trim().slice(-400) || 'No error output';
+                rejectFF(new Error(`FFmpeg trim failed (code ${code}): ${tail}`));
               } else {
                 resolveFF();
               }
@@ -598,7 +606,7 @@ export function streamDownload(url, formatId, type, res, onHeaders, useProxy = f
         const trimmedFile = tempFile.replace(/(\.\w+)$/, '_trimmed$1');
         const startTime = formatSeconds(opts.start);
         const duration = formatSeconds(opts.end - opts.start);
-        const ffArgs = ['-ss', startTime, '-i', tempFile, '-t', duration, '-c', 'copy', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', '-y', trimmedFile];
+        const ffArgs = ['-hide_banner', '-loglevel', 'error', '-ss', startTime, '-i', tempFile, '-t', duration, '-c', 'copy', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', '-y', trimmedFile];
         console.log(`[Process] Post-trim: ${startTime} → ${formatSeconds(opts.end)} (${duration}s)`);
         
         try {
@@ -607,8 +615,11 @@ export function streamDownload(url, formatId, type, res, onHeaders, useProxy = f
             let ffError = '';
             ffProc.stderr.on('data', (d) => { ffError += d.toString(); });
             ffProc.on('close', (ffCode) => {
-              if (ffCode !== 0) rejectFF(new Error(`FFmpeg trim failed (code ${ffCode}): ${ffError.substring(0, 300)}`));
-              else resolveFF();
+              if (ffCode !== 0) {
+                console.error('[Process] FFmpeg post-trim stderr:', ffError);
+                const tail = ffError.trim().slice(-400) || 'No error output';
+                rejectFF(new Error(`FFmpeg trim failed (code ${ffCode}): ${tail}`));
+              } else resolveFF();
             });
             ffProc.on('error', rejectFF);
           });
@@ -694,6 +705,8 @@ function validateDirectLink(directUrl, referer, cookies) {
       headers: {
         'Referer': referer,
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept': '*/*',
+        'Accept-Language': 'en-US,en;q=0.9',
         'Cookie': cookies
       },
       timeout: 10000
@@ -964,6 +977,60 @@ function deduplicateFormats(formats) {
     return rb - ra;
   });
   return arr;
+}
+
+/**
+ * Recursively decode Astro island serialized props ([0, scalar/obj] / [1, array]).
+ */
+function decodeAstroValue(value) {
+  if (Array.isArray(value)) {
+    if (value.length === 2 && (value[0] === 0 || value[0] === 1)) {
+      const payload = value[1];
+      if (value[0] === 1 && Array.isArray(payload)) {
+        return payload.map(decodeAstroValue);
+      }
+      return decodeAstroValue(payload);
+    }
+    return value.map(decodeAstroValue);
+  }
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = decodeAstroValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Extract and decode props from <astro-island props="..."> tags in HTML.
+ */
+function extractAstroProps(html) {
+  const props = {};
+  const tagRegex = /<astro-island\b[^>]*\bprops=(["'])([\s\S]*?)\1/gi;
+  let match;
+  while ((match = tagRegex.exec(html)) !== null) {
+    const unescaped = match[2]
+      .replace(/&quot;/g, '"')
+      .replace(/&#0*34;/g, '"')
+      .replace(/&#0*39;/g, "'")
+      .replace(/&#x27;/gi, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+    try {
+      const parsed = JSON.parse(unescaped);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed)) {
+          props[k] = decodeAstroValue(v);
+        }
+      }
+    } catch {
+      // Ignore malformed astro-island props
+    }
+  }
+  return props;
 }
 
 /**
@@ -1488,10 +1555,10 @@ export function customExtractor(url, prevCookies = '') {
 
           // 4. Fallback: search for direct .mp4 URLs anywhere in script tags
           if (formats.length === 0) {
-            const mp4Matches = data.match(/https?:\/\/[^\s"']+\.mp4[^\s"']*/g) || [];
+            const mp4Matches = data.match(/https?:\/\/[^\s"'<>]+?\.mp4(?:(?!&quot;|&#0*34;|&#0*39;|&#x27;)[^\s"'<>\]\}])*/gi) || [];
             mp4Matches.forEach(link => {
               if (link.includes('video') && !link.includes('preview')) {
-                const finalLink = link.replace(/\\\//g, '/');
+                const finalLink = link.replace(/\\\//g, '/').replace(/&amp;/g, '&');
                 formats.push({
                   format_id: `custom_direct_url|${finalLink}|${cookies}`,
                   ext: 'mp4', quality: 'HD', resolution: 'HD', type: 'video+audio'
@@ -1500,6 +1567,34 @@ export function customExtractor(url, prevCookies = '') {
             });
           }
         } else if (isPimpBunny) {
+          const seenUrls = new Set();
+          const addPimpBunnyFormat = (rawUrl, labelHint) => {
+            if (!rawUrl || typeof rawUrl !== 'string') return;
+            let link = rawUrl.replace(/\\\//g, '/').replace(/\\/g, '').replace(/&amp;/g, '&').trim();
+            if (link.startsWith('function/0/')) {
+              link = licenseCode ? kvsGetRealUrl(link, licenseCode) : link.replace('function/0/', '');
+            } else {
+              link = link.replace(/^function\/\d+\/(https?:\/\/)/i, '$1');
+            }
+            if (link.startsWith('//')) link = `https:${link}`;
+            if (!/^https?:\/\//i.test(link) || link.includes('upgrade=true') || seenUrls.has(link)) return;
+            seenUrls.add(link);
+
+            let resLabel = labelHint || 'HD';
+            const fnameRes = link.match(/(\d{3,4})p\.mp4/i);
+            if (fnameRes && (!labelHint || resLabel === 'SD' || resLabel === 'HD')) {
+              resLabel = fnameRes[1] + 'p';
+            }
+            formats.push({
+              format_id: `custom_direct_url|${link}|${cookies}`,
+              ext: 'mp4',
+              quality: resLabel,
+              resolution: resLabel,
+              filesize_label: 'Unknown',
+              type: 'video+audio'
+            });
+          };
+
           // Extract license_code for KVS hash decoding
           const licenseMatch = data.match(/license_code:\s*'([^']+)'/);
           const licenseCode = licenseMatch ? licenseMatch[1] : '';
@@ -1507,6 +1602,17 @@ export function customExtractor(url, prevCookies = '') {
             console.log(`[KVS] Found license_code: ${licenseCode}`);
           }
 
+          // 1. Prefer structured Astro island props (sources array)
+          const astroProps = extractAstroProps(data);
+          if (Array.isArray(astroProps.sources)) {
+            astroProps.sources.forEach(srcItem => {
+              if (srcItem && typeof srcItem === 'object' && srcItem.src) {
+                addPimpBunnyFormat(srcItem.src, srcItem.name || srcItem.quality || 'HD');
+              }
+            });
+          }
+
+          // 2. Classic KVS player config keys
           const configPatterns = [
             { key: 'video_url', label: '360p' },
             { key: 'video_alt_url', label: 'SD' },
@@ -1519,32 +1625,33 @@ export function customExtractor(url, prevCookies = '') {
           configPatterns.forEach(p => {
             const urlMatch = data.match(new RegExp(`${p.key}:\\s*'([^']+)'`));
             if (urlMatch) {
-              let rawLink = urlMatch[1].replace(/\\\//g, '/').replace(/\\/g, '');
-              // Use KVS decode if license_code is available, else naive strip
-              let link = licenseCode ? kvsGetRealUrl(rawLink, licenseCode) : rawLink.replace('function/0/', '');
-              if (link.startsWith('http') && !link.includes('upgrade=true')) {
-                // Detect resolution from filename if label is generic
-                let resLabel = p.label;
-                const fnameRes = link.match(/(\d{3,4})p\.mp4/);
-                if (fnameRes && (resLabel === 'SD' || resLabel === 'HD')) {
-                  resLabel = fnameRes[1] + 'p';
-                }
-                formats.push({
-                  format_id: `custom_direct_url|${link}|${cookies}`,
-                  ext: 'mp4',
-                  quality: resLabel,
-                  resolution: resLabel,
-                  filesize_label: 'Unknown',
-                  type: 'video+audio'
-                });
-              }
+              addPimpBunnyFormat(urlMatch[1], p.label);
             }
           });
+
+          // 3. JSON-LD VideoObject contentUrl fallback
+          if (formats.length === 0) {
+            const ldRegex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+            let ldMatch;
+            while ((ldMatch = ldRegex.exec(data)) !== null) {
+              try {
+                const parsed = JSON.parse(ldMatch[1].trim());
+                const items = Array.isArray(parsed) ? parsed : [parsed];
+                for (const item of items) {
+                  if (item && item['@type'] === 'VideoObject' && item.contentUrl) {
+                    addPimpBunnyFormat(item.contentUrl, 'HD');
+                  }
+                }
+              } catch {
+                // Ignore invalid JSON-LD blocks
+              }
+            }
+          }
         }
 
         // 2. Fallback Generic Scraping (LOWER PRIORITY)
         if (formats.length === 0) {
-          const mp4Matches = data.match(/https?:\/\/[^\s"']+\.mp4[^\s"']*/g) || [];
+          const mp4Matches = data.match(/https?:\/\/[^\s"'<>]+?\.mp4(?:(?!&quot;|&#0*34;|&#0*39;|&#x27;)[^\s"'<>\]\}])*/gi) || [];
           // Extract license_code for KVS decode if not already done
           let fallbackLicense = '';
           if (isPimpBunny) {
@@ -1552,7 +1659,7 @@ export function customExtractor(url, prevCookies = '') {
             fallbackLicense = flm ? flm[1] : '';
           }
           const uniqueMp4s = [...new Set(mp4Matches.map(m => {
-            let link = m.replace(/\\\//g, '/').replace(/\\/g, '');
+            let link = m.replace(/\\\//g, '/').replace(/\\/g, '').replace(/&amp;/g, '&');
             if (isPimpBunny && link.includes('function/0/')) {
               link = fallbackLicense ? kvsGetRealUrl(link, fallbackLicense) : link.replace('function/0/', '');
             }

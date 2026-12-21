@@ -181,6 +181,7 @@ router.get('/stream', validateDownloadParams, async (req, res) => {
           await streamDownload(req.videoUrl, 'best[ext=mp4]/best', req.videoType, res, setStreamHeaders, false, streamOpts);
         } catch (refreshErr) {
           console.error('[Stream] Automatic refresh failed:', refreshErr.message);
+          throw err;
         }
       } else {
         throw err;
