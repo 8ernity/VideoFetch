@@ -37,15 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.videofetch.app.data.AppTab
+import com.videofetch.app.ui.backdrop.isRenderEffectSupported
 import com.videofetch.app.ui.theme.GlassTokens
 import com.videofetch.app.ui.theme.LocalHazeState
+import com.videofetch.app.ui.theme.LocalLayerBackdrop
 import com.videofetch.app.ui.theme.LocalVfTokens
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -59,8 +60,9 @@ private fun AppTab.icon(): ImageVector = when (this) {
 }
 
 /**
- * Convx-inspired floating Liquid Glass bottom tab bar with a spring-animated
- * sliding selection puck and top-lit specular hairline rim.
+ * Convx floating Liquid Glass bottom navigation capsule powered by the REAL
+ * vendored AGSL RuntimeShader (lens refraction + RGB chromatic aberration +
+ * depth effect + vibrancy + specular rim + live puck wash).
  */
 @Composable
 fun LiquidNavBar(
@@ -69,48 +71,69 @@ fun LiquidNavBar(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalVfTokens.current
+    val layerBackdrop = LocalLayerBackdrop.current
     val hazeState = LocalHazeState.current
     val tabs = AppTab.entries
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     val capsuleShape = RoundedCornerShape(percent = 50)
 
-    val rimBrush = Brush.verticalGradient(
-        colors = if (tokens.isDark) {
-            listOf(GlassTokens.BorderDarkTop, GlassTokens.BorderDarkBottom)
-        } else {
-            listOf(GlassTokens.BorderLightTop, GlassTokens.BorderLightBottom)
-        }
-    )
+    val useRealLiquidGlass = tokens.glassEnabled && tokens.navBarGlassEnabled &&
+        layerBackdrop != null && isRenderEffectSupported()
 
-    val shadowColor = if (tokens.isDark) GlassTokens.ShadowDark else GlassTokens.ShadowLight
+    val barModifier = modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+        .height(66.dp)
+        .then(
+            if (useRealLiquidGlass) {
+                Modifier.convxLiquidGlass(
+                    backdrop = layerBackdrop!!,
+                    shape = capsuleShape,
+                    enabled = true,
+                    style = tokens.glassStyle,
+                    vibrancy = tokens.glassVibrancy,
+                    blurDp = tokens.glassBlurDp,
+                    lensHeight = tokens.glassLensHeight,
+                    lensAmount = tokens.glassLensAmount,
+                    chromaticAberration = tokens.glassChromaticAberration,
+                    depthEffect = tokens.glassDepthEffect,
+                    surfaceTint = tokens.glassSurfaceTint,
+                    surfaceOpacity = tokens.glassSurfaceOpacity,
+                    highlightColor = tokens.glassHighlightColor,
+                    highlightOpacity = tokens.glassHighlightOpacity,
+                    elevationDp = 24.dp
+                )
+            } else {
+                val shadowColor = if (tokens.isDark) GlassTokens.ShadowDark else GlassTokens.ShadowLight
+                Modifier
+                    .shadow(22.dp, capsuleShape, ambientColor = shadowColor, spotColor = shadowColor)
+                    .clip(capsuleShape)
+                    .then(
+                        if (tokens.glassEnabled && tokens.navBarGlassEnabled && hazeState != null) {
+                            Modifier.hazeEffect(
+                                state = hazeState,
+                                style = HazeStyle(
+                                    backgroundColor = tokens.background,
+                                    tint = HazeTint(tokens.glassSurfaceTint.copy(alpha = (tokens.glassSurfaceOpacity + 0.04f).coerceIn(0.05f, 0.80f))),
+                                    blurRadius = tokens.glassBlurDp
+                                )
+                            )
+                        } else {
+                            Modifier.background(
+                                when {
+                                    tokens.isDark && tokens.pureBlack -> Color(0xF0111113)
+                                    tokens.isDark -> Color(0xE618181B)
+                                    else -> Color(0xF0FFFFFF)
+                                }
+                            )
+                        }
+                    )
+                    .border(1.dp, tokens.glassHighlightColor.copy(alpha = tokens.glassHighlightOpacity), capsuleShape)
+            }
+        )
+        .padding(5.dp)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .height(66.dp)
-            .shadow(22.dp, capsuleShape, ambientColor = shadowColor, spotColor = shadowColor)
-            .clip(capsuleShape)
-            .then(
-                if (tokens.glassEnabled && hazeState != null) {
-                    Modifier.hazeEffect(
-                        state = hazeState,
-                        style = HazeStyle(
-                            backgroundColor = tokens.background,
-                            tint = HazeTint(GlassTokens.glassTint(tokens.isDark, strong = true)),
-                            blurRadius = if (tokens.highBlur) GlassTokens.NavBlurRadius else 10.dp,
-                            noiseFactor = 0.05f
-                        )
-                    )
-                } else {
-                    Modifier.background(
-                        if (tokens.isDark) Color(0xE618181B) else Color(0xF0FFFFFF)
-                    )
-                }
-            )
-            .border(1.dp, rimBrush, capsuleShape)
-            .padding(5.dp)
-    ) {
+    Box(modifier = barModifier) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val tabWidth = maxWidth / tabs.size
             val puckOffset by animateDpAsState(
@@ -129,10 +152,10 @@ fun LiquidNavBar(
                     .width(tabWidth)
                     .fillMaxHeight()
                     .clip(capsuleShape)
-                    .background(if (tokens.isDark) GlassTokens.PuckDark else GlassTokens.PuckLight)
+                    .background(tokens.glassPuckColor.copy(alpha = tokens.glassPuckOpacity.coerceIn(0f, 1f)))
                     .border(
-                        width = 0.8.dp,
-                        color = Color.White.copy(alpha = if (tokens.isDark) 0.22f else 0.70f),
+                        width = 0.9.dp,
+                        color = tokens.glassHighlightColor.copy(alpha = (tokens.glassHighlightOpacity * 0.9f).coerceIn(0.08f, 0.75f)),
                         shape = capsuleShape
                     )
             )
@@ -141,7 +164,7 @@ fun LiquidNavBar(
                 tabs.forEach { tab ->
                     val isSelected = tab == selectedTab
                     val tint by animateColorAsState(
-                        targetValue = if (isSelected) tokens.accent else tokens.muted,
+                        targetValue = if (isSelected) tokens.accent else tokens.glassContentColor.copy(alpha = 0.72f),
                         label = "tab_tint"
                     )
                     Column(

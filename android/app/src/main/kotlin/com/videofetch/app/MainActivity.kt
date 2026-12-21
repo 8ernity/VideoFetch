@@ -36,7 +36,10 @@ import com.videofetch.app.ui.screens.HelpScreen
 import com.videofetch.app.ui.screens.HistoryScreen
 import com.videofetch.app.ui.screens.HomeScreen
 import com.videofetch.app.ui.screens.SettingsScreen
+import com.videofetch.app.ui.backdrop.backdrops.layerBackdrop
+import com.videofetch.app.ui.backdrop.backdrops.rememberLayerBackdrop
 import com.videofetch.app.ui.theme.LocalHazeState
+import com.videofetch.app.ui.theme.LocalLayerBackdrop
 import com.videofetch.app.ui.theme.VideoFetchTheme
 import com.videofetch.app.viewmodel.MainViewModel
 import dev.chrisbanes.haze.HazeState
@@ -65,33 +68,51 @@ class MainActivity : ComponentActivity() {
             val history by viewModel.history.collectAsStateWithLifecycle()
 
             var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+            var appliedInitialTab by rememberSaveable { mutableStateOf(false) }
             val hazeState = remember { HazeState() }
+            // Separate backdrops prevent RenderNode self-sampling cycles:
+            // - ambientBackdrop captures only AmbientGlassBackdrop (sampled by GlassCard)
+            // - contentBackdrop captures backdrop + scrolling content (sampled by floating LiquidNavBar)
+            val ambientBackdrop = rememberLayerBackdrop()
+            val contentBackdrop = rememberLayerBackdrop()
 
             LaunchedEffect(Unit) {
                 readClipboardText()?.let { viewModel.onClipboardDetected(it) }
             }
+            LaunchedEffect(settings.defaultTabRoute) {
+                if (!appliedInitialTab) {
+                    appliedInitialTab = true
+                    selectedTab = AppTab.entries.firstOrNull { it.route == settings.defaultTabRoute } ?: AppTab.HOME
+                }
+            }
 
             VideoFetchTheme(settings = settings) {
-                CompositionLocalProvider(LocalHazeState provides hazeState) {
+                CompositionLocalProvider(
+                    LocalHazeState provides hazeState,
+                    LocalLayerBackdrop provides ambientBackdrop
+                ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // Ambient mesh background captured by Haze for Liquid Glass refraction/blur
-                        AmbientGlassBackdrop(
+                        // Ambient mesh + scrollable content captured into contentBackdrop (for floating LiquidNavBar)
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .hazeSource(state = hazeState)
-                        )
+                                .layerBackdrop(contentBackdrop)
+                        ) {
+                            AmbientGlassBackdrop(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .layerBackdrop(ambientBackdrop)
+                                    .hazeSource(state = hazeState)
+                            )
 
-                        Scaffold(
-                            modifier = Modifier.fillMaxSize(),
-                            containerColor = Color.Transparent
-                        ) { innerPadding ->
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            Scaffold(
+                                modifier = Modifier.fillMaxSize(),
+                                containerColor = Color.Transparent
+                            ) { innerPadding ->
                                 Crossfade(
                                     targetState = selectedTab,
                                     label = "tab_crossfade",
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .hazeSource(state = hazeState)
+                                    modifier = Modifier.fillMaxSize()
                                 ) { tab ->
                                     when (tab) {
                                         AppTab.HOME -> HomeScreen(
@@ -117,30 +138,62 @@ class MainActivity : ComponentActivity() {
                                         )
                                         AppTab.SETTINGS -> SettingsScreen(
                                             settings = settings,
+                                            historyCount = history.size,
+                                            cacheSizeBytes = uiState.cacheSizeBytes,
                                             isUpdatingEngine = uiState.isUpdatingEngine,
                                             engineUpdateMessage = uiState.engineUpdateMessage,
                                             onAccentChange = viewModel::setAccent,
+                                            onCustomAccentChange = viewModel::setCustomAccent,
                                             onDarkModeChange = viewModel::setDarkMode,
+                                            onPureBlackChange = viewModel::setPureBlack,
                                             onGlassChange = viewModel::setLiquidGlass,
-                                            onHighBlurChange = viewModel::setHighBlur,
+                                            onNavBarGlassChange = viewModel::setNavBarGlass,
+                                            onAmbientOrbsChange = viewModel::setAmbientOrbs,
+                                            onGlassStyleChange = viewModel::setGlassStyle,
+                                            onGlassVibrancyChange = viewModel::setGlassVibrancy,
+                                            onGlassBlurChange = viewModel::setGlassBlurDp,
+                                            onGlassLensHeightChange = viewModel::setGlassLensHeight,
+                                            onGlassLensAmountChange = viewModel::setGlassLensAmount,
+                                            onGlassChromaticChange = viewModel::setGlassChromatic,
+                                            onGlassDepthChange = viewModel::setGlassDepth,
+                                            onGlassSurfaceTintChange = viewModel::setGlassSurfaceTintHex,
+                                            onGlassSurfaceOpacityChange = viewModel::setGlassSurfaceOpacity,
+                                            onGlassPuckColorChange = viewModel::setGlassPuckColorHex,
+                                            onGlassPuckOpacityChange = viewModel::setGlassPuckOpacity,
+                                            onGlassHighlightColorChange = viewModel::setGlassHighlightColorHex,
+                                            onGlassHighlightOpacityChange = viewModel::setGlassHighlightOpacity,
+                                            onGlassAdaptiveContrastChange = viewModel::setGlassAdaptiveContrast,
+                                            onApplyPreset = viewModel::applyPreset,
+                                            onFontChange = viewModel::setAppFont,
+                                            onDensityChange = viewModel::setUiDensity,
+                                            onDefaultTabChange = viewModel::setDefaultTab,
+                                            onDefaultQualityChange = viewModel::setDefaultQuality,
                                             onAutoPasteChange = viewModel::setAutoPaste,
+                                            onCornerRadiusChange = viewModel::setCardCornerRadius,
+                                            onHighBlurChange = viewModel::setHighBlur,
+                                            onResetAppearance = viewModel::resetAppearance,
                                             onUpdateEngine = viewModel::updateYtDlp,
+                                            onClearCache = viewModel::clearCache,
+                                            onClearHistory = viewModel::clearHistory,
+                                            onNavigateToTab = { selectedTab = it },
                                             contentPadding = innerPadding
                                         )
                                         AppTab.HELP -> HelpScreen(contentPadding = innerPadding)
                                     }
                                 }
-
-                                // Convx-style floating Liquid Glass bottom navigation capsule
-                                LiquidNavBar(
-                                    selectedTab = selectedTab,
-                                    onTabSelected = { selectedTab = it },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .navigationBarsPadding()
-                                        .padding(bottom = 14.dp)
-                                )
                             }
+                        }
+
+                        // Convx floating Liquid Glass bottom navigation capsule samples contentBackdrop
+                        CompositionLocalProvider(LocalLayerBackdrop provides contentBackdrop) {
+                            LiquidNavBar(
+                                selectedTab = selectedTab,
+                                onTabSelected = { selectedTab = it },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 14.dp)
+                            )
                         }
                     }
                 }

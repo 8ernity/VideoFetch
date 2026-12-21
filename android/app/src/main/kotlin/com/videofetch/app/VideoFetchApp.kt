@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 
 class VideoFetchApp : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -28,6 +29,9 @@ class VideoFetchApp : Application() {
         createNotificationChannel()
 
         appScope.launch {
+            // Auto-clean leftover temp downloads from interrupted sessions
+            runCatching { File(cacheDir, "vf_downloads").deleteRecursively() }
+
             runCatching {
                 YoutubeDL.getInstance().init(this@VideoFetchApp)
                 FFmpeg.getInstance().init(this@VideoFetchApp)

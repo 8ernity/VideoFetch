@@ -5,15 +5,20 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.videofetch.app.VideoFetchApp
 import com.videofetch.app.data.AccentTheme
+import com.videofetch.app.data.AppFont
 import com.videofetch.app.data.AppPreferences
 import com.videofetch.app.data.AppSettings
+import com.videofetch.app.data.AppearancePreset
 import com.videofetch.app.data.Blocklist
 import com.videofetch.app.data.DownloadState
+import com.videofetch.app.data.GlassStyle
 import com.videofetch.app.data.HistoryEntry
+import com.videofetch.app.data.UiDensity
 import com.videofetch.app.data.VideoFormatOption
 import com.videofetch.app.data.VideoInfo
 import com.videofetch.app.data.VideoRepository
 import com.videofetch.app.service.DownloadService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +26,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 data class UiState(
@@ -35,7 +42,8 @@ data class UiState(
     val errorMessage: String? = null,
     val downloadState: DownloadState = DownloadState(),
     val isUpdatingEngine: Boolean = false,
-    val engineUpdateMessage: String? = null
+    val engineUpdateMessage: String? = null,
+    val cacheSizeBytes: Long = 0L
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -71,6 +79,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (err != null) _uiState.update { it.copy(errorMessage = err) }
             }
         }
+        refreshCacheSize()
     }
 
     fun onUrlChange(url: String) {
@@ -117,7 +126,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             runCatching { repo.fetchInfo(url) }
                 .onSuccess { info ->
-                    val defaultFormat = info.formats.firstOrNull { !it.isAudio } ?: info.formats.firstOrNull()
+                    val preferred = settings.value.defaultQuality
+                    val defaultFormat = info.formats.firstOrNull { it.label.equals(preferred, ignoreCase = true) }
+                        ?: info.formats.firstOrNull { !it.isAudio }
+                        ?: info.formats.firstOrNull()
                     val duration = info.durationSeconds.coerceAtLeast(1L).toFloat()
                     _uiState.update {
                         it.copy(
@@ -262,12 +274,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefs.setAccent(theme) }
     }
 
+    fun setCustomAccent(primaryHex: Long, secondaryHex: Long) {
+        viewModelScope.launch { prefs.setCustomAccent(primaryHex, secondaryHex) }
+    }
+
     fun setDarkMode(enabled: Boolean) {
         viewModelScope.launch { prefs.setDarkMode(enabled) }
     }
 
+    fun setPureBlack(enabled: Boolean) {
+        viewModelScope.launch { prefs.setPureBlack(enabled) }
+    }
+
     fun setLiquidGlass(enabled: Boolean) {
         viewModelScope.launch { prefs.setLiquidGlass(enabled) }
+    }
+
+    fun setNavBarGlass(enabled: Boolean) {
+        viewModelScope.launch { prefs.setNavBarGlass(enabled) }
+    }
+
+    fun setAmbientOrbs(enabled: Boolean) {
+        viewModelScope.launch { prefs.setAmbientOrbs(enabled) }
+    }
+
+    fun setGlassBlurDp(value: Float) {
+        viewModelScope.launch { prefs.setGlassBlurDp(value) }
+    }
+
+    fun setGlassStyle(style: GlassStyle) {
+        viewModelScope.launch { prefs.setGlassStyle(style) }
+    }
+
+    fun setGlassVibrancy(value: Float) {
+        viewModelScope.launch { prefs.setGlassVibrancy(value) }
+    }
+
+    fun setGlassLensHeight(value: Float) {
+        viewModelScope.launch { prefs.setGlassLensHeight(value) }
+    }
+
+    fun setGlassLensAmount(value: Float) {
+        viewModelScope.launch { prefs.setGlassLensAmount(value) }
+    }
+
+    fun setGlassChromatic(enabled: Boolean) {
+        viewModelScope.launch { prefs.setGlassChromatic(enabled) }
+    }
+
+    fun setGlassDepth(enabled: Boolean) {
+        viewModelScope.launch { prefs.setGlassDepth(enabled) }
+    }
+
+    fun setGlassSurfaceTintHex(hex: Long) {
+        viewModelScope.launch { prefs.setGlassSurfaceTintHex(hex) }
+    }
+
+    fun setGlassPuckColorHex(hex: Long) {
+        viewModelScope.launch { prefs.setGlassPuckColorHex(hex) }
+    }
+
+    fun setGlassPuckOpacity(value: Float) {
+        viewModelScope.launch { prefs.setGlassPuckOpacity(value) }
+    }
+
+    fun setGlassHighlightColorHex(hex: Long) {
+        viewModelScope.launch { prefs.setGlassHighlightColorHex(hex) }
+    }
+
+    fun setGlassAdaptiveContrast(enabled: Boolean) {
+        viewModelScope.launch { prefs.setGlassAdaptiveContrast(enabled) }
+    }
+
+    fun setGlassSurfaceOpacity(value: Float) {
+        viewModelScope.launch { prefs.setGlassSurfaceOpacity(value) }
+    }
+
+    fun setGlassHighlightOpacity(value: Float) {
+        viewModelScope.launch { prefs.setGlassHighlightOpacity(value) }
+    }
+
+    fun applyPreset(preset: AppearancePreset) {
+        viewModelScope.launch { prefs.applyPreset(preset) }
+    }
+
+    fun setAppFont(font: AppFont) {
+        viewModelScope.launch { prefs.setAppFont(font) }
+    }
+
+    fun setUiDensity(density: UiDensity) {
+        viewModelScope.launch { prefs.setUiDensity(density) }
+    }
+
+    fun setDefaultTab(route: String) {
+        viewModelScope.launch { prefs.setDefaultTab(route) }
+    }
+
+    fun setDefaultQuality(quality: String) {
+        viewModelScope.launch { prefs.setDefaultQuality(quality) }
     }
 
     fun setHighBlur(enabled: Boolean) {
@@ -276,6 +380,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAutoPaste(enabled: Boolean) {
         viewModelScope.launch { prefs.setAutoPaste(enabled) }
+    }
+
+    fun setCardCornerRadius(value: Float) {
+        viewModelScope.launch { prefs.setCardCornerRadius(value) }
+    }
+
+    fun resetAppearance() {
+        viewModelScope.launch { prefs.resetAppearance() }
+    }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch {
+            val size = withContext(Dispatchers.IO) { dirSizeBytes(app.cacheDir) }
+            _uiState.update { it.copy(cacheSizeBytes = size) }
+        }
+    }
+
+    fun clearCache() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { File(app.cacheDir, "vf_downloads").deleteRecursively() }
+                runCatching { File(app.cacheDir, "image_cache").deleteRecursively() }
+            }
+            refreshCacheSize()
+        }
+    }
+
+    private fun dirSizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var total = 0L
+        dir.walkTopDown().forEach { if (it.isFile) total += it.length() }
+        return total
     }
 
     fun updateYtDlp() {

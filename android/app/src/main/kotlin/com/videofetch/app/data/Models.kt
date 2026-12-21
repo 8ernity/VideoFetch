@@ -13,7 +13,124 @@ enum class AccentTheme(val id: String, val label: String, val primaryHex: Long, 
     }
 }
 
-enum class FormatType { VIDEO, AUDIO }
+enum class AppFont(val id: String, val label: String, val sample: String) {
+    DEFAULT("default", "System", "Modern geometric default"),
+    SANS("sans", "Clean Sans", "Crisp humanist sans-serif"),
+    SERIF("serif", "Editorial Serif", "Classic high-contrast serif"),
+    MONO("mono", "Tech Mono", "Sharp monospace digits");
+
+    companion object {
+        fun fromId(id: String): AppFont = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+enum class GlassStyle(val id: String, val label: String) {
+    LIQUID("liquid", "Liquid"),
+    FROSTED("frosted", "Frosted"),
+    CLEAR("clear", "Clear");
+
+    companion object {
+        fun fromId(id: String): GlassStyle = entries.firstOrNull { it.id == id } ?: LIQUID
+    }
+}
+
+enum class UiDensity(val id: String, val label: String, val cardPaddingDp: Float) {
+    COMPACT("compact", "Compact", 12f),
+    COMFORTABLE("comfortable", "Comfortable", 18f),
+    SPACIOUS("spacious", "Spacious", 22f);
+
+    companion object {
+        fun fromId(id: String): UiDensity = entries.firstOrNull { it.id == id } ?: COMFORTABLE
+    }
+}
+
+data class AppearancePreset(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val accentHex: Long,
+    val secondaryHex: Long,
+    val darkMode: Boolean,
+    val pureBlack: Boolean,
+    val glassEnabled: Boolean,
+    val glassBlurDp: Float,
+    val glassSurfaceOpacity: Float,
+    val glassHighlightOpacity: Float,
+    val ambientOrbs: Boolean
+)
+
+val APPEARANCE_PRESETS = listOf(
+    AppearancePreset(
+        id = "midnight_glass",
+        name = "Midnight Glass",
+        subtitle = "Deep obsidian + Cyber Cyan lift",
+        accentHex = 0xFF00E5FF,
+        secondaryHex = 0xFF0077FF,
+        darkMode = true,
+        pureBlack = false,
+        glassEnabled = true,
+        glassBlurDp = 22f,
+        glassSurfaceOpacity = 0.14f,
+        glassHighlightOpacity = 0.28f,
+        ambientOrbs = true
+    ),
+    AppearancePreset(
+        id = "stealth_oled",
+        name = "Stealth OLED",
+        subtitle = "Pure #000 black + subtle rim",
+        accentHex = 0xFFA3E635,
+        secondaryHex = 0xFF10B981,
+        darkMode = true,
+        pureBlack = true,
+        glassEnabled = true,
+        glassBlurDp = 16f,
+        glassSurfaceOpacity = 0.11f,
+        glassHighlightOpacity = 0.22f,
+        ambientOrbs = false
+    ),
+    AppearancePreset(
+        id = "aurora_violet",
+        name = "Aurora Violet",
+        subtitle = "Electric purple & pink frosted glow",
+        accentHex = 0xFFA855F7,
+        secondaryHex = 0xFFEC4899,
+        darkMode = true,
+        pureBlack = false,
+        glassEnabled = true,
+        glassBlurDp = 26f,
+        glassSurfaceOpacity = 0.16f,
+        glassHighlightOpacity = 0.34f,
+        ambientOrbs = true
+    ),
+    AppearancePreset(
+        id = "sunset_ember",
+        name = "Sunset Ember",
+        subtitle = "Warm orange glass over charcoal",
+        accentHex = 0xFFFF6B35,
+        secondaryHex = 0xFFFFB703,
+        darkMode = true,
+        pureBlack = false,
+        glassEnabled = true,
+        glassBlurDp = 20f,
+        glassSurfaceOpacity = 0.15f,
+        glassHighlightOpacity = 0.30f,
+        ambientOrbs = true
+    ),
+    AppearancePreset(
+        id = "clean_light",
+        name = "Clean Light",
+        subtitle = "iOS-style frosted daylight glass",
+        accentHex = 0xFF007AFF,
+        secondaryHex = 0xFF5AC8FA,
+        darkMode = false,
+        pureBlack = false,
+        glassEnabled = true,
+        glassBlurDp = 22f,
+        glassSurfaceOpacity = 0.50f,
+        glassHighlightOpacity = 0.70f,
+        ambientOrbs = true
+    )
+)
 
 @Serializable
 data class VideoFormatOption(
@@ -67,10 +184,39 @@ data class DownloadState(
 )
 
 data class AppSettings(
+    // Theme & colors
     val accentTheme: AccentTheme = AccentTheme.CYBER_CYAN,
+    val useCustomAccent: Boolean = false,
+    val customAccentHex: Long = 0xFF00E5FF,
+    val customSecondaryHex: Long = 0xFF0077FF,
     val darkMode: Boolean = true,
+    val pureBlack: Boolean = false,
+    // Liquid Glass (Convx optical physics)
     val liquidGlassEnabled: Boolean = true,
+    val navBarGlassEnabled: Boolean = true,
+    val ambientOrbsEnabled: Boolean = true,
+    val glassStyle: GlassStyle = GlassStyle.LIQUID,
+    val glassVibrancy: Float = 2.0f,
+    val glassBlurDp: Float = 4f,
+    val glassLensHeight: Float = 0.60f,
+    val glassLensAmount: Float = 0.69f,
+    val glassChromaticAberration: Boolean = true,
+    val glassDepthEffect: Boolean = true,
+    val glassSurfaceTintHex: Long = 0L, // 0 = adaptive theme tint
+    val glassSurfaceOpacity: Float = 0.15f,
+    val glassPuckColorHex: Long = 0L, // 0 = adaptive theme puck
+    val glassPuckOpacity: Float = 0.80f,
+    val glassHighlightColorHex: Long = 0L, // 0 = default white
+    val glassHighlightOpacity: Float = 0.33f,
+    val glassAdaptiveContrast: Boolean = true,
+    // App & Layout
+    val appFont: AppFont = AppFont.DEFAULT,
+    val uiDensity: UiDensity = UiDensity.COMFORTABLE,
+    val defaultTabRoute: String = AppTab.HOME.route,
+    val defaultQuality: String = "1080p",
     val autoPasteClipboard: Boolean = true,
+    // Advanced Appearance
+    val cardCornerRadiusDp: Float = 26f,
     val highBlurStrength: Boolean = true
 )
 
