@@ -29,25 +29,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.videofetch.app.data.GlassStyle
-import com.videofetch.app.ui.backdrop.Backdrop
-import com.videofetch.app.ui.backdrop.drawBackdrop
-import com.videofetch.app.ui.backdrop.effects.blur
-import com.videofetch.app.ui.backdrop.effects.colorControls
-import com.videofetch.app.ui.backdrop.effects.lens
-import com.videofetch.app.ui.backdrop.highlight.Highlight
-import com.videofetch.app.ui.backdrop.highlight.HighlightStyle
-import com.videofetch.app.ui.backdrop.isRenderEffectSupported
-import com.videofetch.app.ui.backdrop.shadow.Shadow
+import com.videofetch.app.ui.glass.GlassComponent
+import com.videofetch.app.ui.glass.liquidGlass
+import com.videofetch.app.ui.glass.toGlassConfig
 import com.videofetch.app.ui.theme.GlassTokens
-import com.videofetch.app.ui.theme.LocalHazeState
 import com.videofetch.app.ui.theme.LocalLayerBackdrop
 import com.videofetch.app.ui.theme.LocalVfTokens
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-
-private const val LENS_MAX_DP = 40f
 
 /**
  * Ambient multi-orb mesh backdrop so Liquid Glass surfaces always have rich
@@ -95,80 +82,10 @@ fun AmbientGlassBackdrop(modifier: Modifier = Modifier) {
 }
 
 /**
- * Shared modifier that applies Convx's REAL AGSL pixel-warping Liquid Glass pipeline
- * (Kyant0/backdrop v2.0.0): saturation vibrancy -> Gaussian blur -> SDF lens refraction
- * with RGB chromatic aberration & depth shading -> specular highlight rim -> tint wash.
- */
-fun Modifier.convxLiquidGlass(
-    backdrop: Backdrop,
-    shape: Shape,
-    enabled: Boolean,
-    style: GlassStyle,
-    vibrancy: Float,
-    blurDp: Dp,
-    lensHeight: Float,
-    lensAmount: Float,
-    chromaticAberration: Boolean,
-    depthEffect: Boolean,
-    surfaceTint: Color,
-    surfaceOpacity: Float,
-    highlightColor: Color,
-    highlightOpacity: Float,
-    elevationDp: Dp = 0.dp
-): Modifier {
-    if (!enabled || !isRenderEffectSupported() || shape !is CornerBasedShape) return this
-
-    val effectiveAlpha = when (style) {
-        GlassStyle.CLEAR -> (surfaceOpacity * 0.45f).coerceIn(0f, 0.35f)
-        GlassStyle.FROSTED -> (surfaceOpacity + 0.08f).coerceIn(0.06f, 0.78f)
-        GlassStyle.LIQUID -> surfaceOpacity.coerceIn(0f, 0.75f)
-    }
-    val tintWash = surfaceTint.copy(alpha = effectiveAlpha)
-
-    return drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        effects = {
-            if (vibrancy != 1f) {
-                colorControls(saturation = vibrancy.coerceIn(1f, 3f))
-            }
-            val blurPx = blurDp.toPx()
-            if (blurPx > 0.25f) {
-                blur(blurPx)
-            }
-            if (style == GlassStyle.LIQUID && lensHeight > 0.01f && lensAmount > 0.01f) {
-                lens(
-                    refractionHeight = (lensHeight * LENS_MAX_DP).dp.toPx(),
-                    refractionAmount = (lensAmount * LENS_MAX_DP).dp.toPx(),
-                    depthEffect = depthEffect,
-                    chromaticAberration = chromaticAberration
-                )
-            }
-        },
-        highlight = {
-            if (highlightOpacity <= 0.01f) null
-            else Highlight(
-                width = 1.dp,
-                blurRadius = 0.75.dp,
-                alpha = highlightOpacity.coerceIn(0f, 1f),
-                style = HighlightStyle.Default(color = highlightColor)
-            )
-        },
-        shadow = {
-            if (elevationDp <= 0.dp) null
-            else Shadow(radius = elevationDp, color = Color.Black.copy(alpha = 0.28f))
-        },
-        onDrawSurface = {
-            if (tintWash.alpha > 0.005f) {
-                drawRect(tintWash)
-            }
-        }
-    )
-}
-
-/**
- * Convx Liquid Glass card backed by REAL AGSL RuntimeShader refraction & dispersion
- * on Android 12+/13+, with Haze/translucent fallback on older devices.
+ * Convx Liquid Glass card: same pipeline as Convx's Modifier.liquidGlass
+ * (saturation -> blur -> SDF lens refraction + dispersion -> specular rim ->
+ * outer dark rim -> tint wash), with shared-pool blur, blur-scaled backdrop
+ * capture, and translucent fallback on unsupported or low-RAM devices.
  */
 @Composable
 fun GlassCard(
@@ -182,58 +99,44 @@ fun GlassCard(
 ) {
     val tokens = LocalVfTokens.current
     val layerBackdrop = LocalLayerBackdrop.current
-    val hazeState = LocalHazeState.current
     val resolvedCorner = tokens.cardCornerRadius
     val resolvedShape = shape ?: RoundedCornerShape(resolvedCorner)
     val resolvedPadding = contentPadding ?: tokens.cardPadding
-    val surfaceOpacity = if (strong) (tokens.glassSurfaceOpacity + 0.04f).coerceIn(0f, 0.80f) else tokens.glassSurfaceOpacity
-    val tint = if (accentTint != Color.Unspecified) accentTint else tokens.glassSurfaceTint
-    val tintAlpha = if (accentTint != Color.Unspecified) 0.16f else surfaceOpacity
+    val surfaceOpacity = if (strong) {
+        (tokens.glassSurfaceOpacity + 0.04f).coerceIn(0f, 1f)
+    } else {
+        tokens.glassSurfaceOpacity
+    }
+    val baseConfig = tokens.toGlassConfig()
+    val config = if (accentTint != Color.Unspecified) {
+        baseConfig.copy(surfaceTintColor = accentTint, surfaceOpacity = 0.16f)
+    } else {
+        baseConfig.copy(surfaceOpacity = surfaceOpacity)
+    }
 
-    val bgMod = if (tokens.glassEnabled && layerBackdrop != null && isRenderEffectSupported() && resolvedShape is CornerBasedShape) {
-        modifier.convxLiquidGlass(
-            backdrop = layerBackdrop,
+    val bgMod = if (layerBackdrop != null && resolvedShape is CornerBasedShape && config.isEnabledFor(GlassComponent.CARDS)) {
+        modifier.liquidGlass(
+            config = config,
             shape = resolvedShape,
-            enabled = true,
-            style = tokens.glassStyle,
-            vibrancy = tokens.glassVibrancy,
-            blurDp = tokens.glassBlurDp,
-            lensHeight = tokens.glassLensHeight,
-            lensAmount = tokens.glassLensAmount,
-            chromaticAberration = tokens.glassChromaticAberration,
-            depthEffect = tokens.glassDepthEffect,
-            surfaceTint = tint,
-            surfaceOpacity = tintAlpha,
-            highlightColor = tokens.glassHighlightColor,
-            highlightOpacity = tokens.glassHighlightOpacity,
-            elevationDp = elevation
+            backdrop = layerBackdrop,
+            shadowRadius = if (elevation > 0.dp) elevation else null
         )
     } else {
         val shadowColor = if (tokens.isDark) GlassTokens.ShadowDark else GlassTokens.ShadowLight
         modifier
             .then(
-                if (elevation > 0.dp) Modifier.shadow(elevation, resolvedShape, ambientColor = shadowColor, spotColor = shadowColor)
-                else Modifier
+                if (elevation > 0.dp) {
+                    Modifier.shadow(elevation, resolvedShape, ambientColor = shadowColor, spotColor = shadowColor)
+                } else {
+                    Modifier
+                }
             )
             .clip(resolvedShape)
-            .then(
-                if (tokens.glassEnabled && hazeState != null) {
-                    Modifier.hazeEffect(
-                        state = hazeState,
-                        style = HazeStyle(
-                            backgroundColor = tokens.background,
-                            tint = HazeTint(tint.copy(alpha = tintAlpha)),
-                            blurRadius = tokens.glassBlurDp
-                        )
-                    )
-                } else {
-                    Modifier.background(
-                        when {
-                            tokens.isDark && tokens.pureBlack -> Color(0xFF141416)
-                            tokens.isDark -> Color(0xFF1C1C1E).copy(alpha = 0.94f)
-                            else -> Color.White.copy(alpha = 0.94f)
-                        }
-                    )
+            .background(
+                when {
+                    tokens.isDark && tokens.pureBlack -> Color(0xFF141416)
+                    tokens.isDark -> Color(0xFF1C1C1E).copy(alpha = 0.94f)
+                    else -> Color.White.copy(alpha = 0.94f)
                 }
             )
             .border(1.dp, tokens.glassHighlightColor.copy(alpha = tokens.glassHighlightOpacity), resolvedShape)
@@ -243,7 +146,8 @@ fun GlassCard(
 }
 
 /**
- * Elastic capsule button modeled after Convx's LiquidButton.
+ * Elastic capsule button modeled after Convx's LiquidButton. Prominent buttons
+ * use the accent gradient; secondary buttons are real liquid glass.
  */
 @Composable
 fun LiquidPillButton(
@@ -269,6 +173,7 @@ fun LiquidPillButton(
         colors = listOf(Color.White.copy(alpha = if (prominent) 0.45f else 0.25f), Color.White.copy(alpha = 0.06f))
     )
 
+    val config = tokens.toGlassConfig()
     val bgModifier = if (prominent) {
         Modifier
             .clip(shape)
@@ -279,22 +184,11 @@ fun LiquidPillButton(
                 )
             )
             .border(1.dp, rimBrush, shape)
-    } else if (tokens.glassEnabled && layerBackdrop != null && isRenderEffectSupported() && shape is CornerBasedShape) {
-        Modifier.convxLiquidGlass(
-            backdrop = layerBackdrop,
+    } else if (layerBackdrop != null && shape is CornerBasedShape && config.isEnabledFor(GlassComponent.CARDS)) {
+        Modifier.liquidGlass(
+            config = config,
             shape = shape,
-            enabled = true,
-            style = tokens.glassStyle,
-            vibrancy = tokens.glassVibrancy,
-            blurDp = tokens.glassBlurDp,
-            lensHeight = tokens.glassLensHeight,
-            lensAmount = tokens.glassLensAmount,
-            chromaticAberration = tokens.glassChromaticAberration,
-            depthEffect = tokens.glassDepthEffect,
-            surfaceTint = tokens.glassSurfaceTint,
-            surfaceOpacity = tokens.glassSurfaceOpacity,
-            highlightColor = tokens.glassHighlightColor,
-            highlightOpacity = tokens.glassHighlightOpacity
+            backdrop = layerBackdrop
         )
     } else {
         Modifier

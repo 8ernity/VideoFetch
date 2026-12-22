@@ -56,6 +56,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,7 +85,8 @@ import com.videofetch.app.ui.backdrop.backdrops.layerBackdrop
 import com.videofetch.app.ui.backdrop.backdrops.rememberLayerBackdrop
 import com.videofetch.app.ui.components.GlassCard
 import com.videofetch.app.ui.components.LiquidPillButton
-import com.videofetch.app.ui.components.convxLiquidGlass
+import com.videofetch.app.ui.glass.liquidGlass
+import com.videofetch.app.ui.glass.toGlassConfig
 import com.videofetch.app.ui.components.formatBytes
 import com.videofetch.app.ui.theme.LocalVfTokens
 import java.util.Locale
@@ -102,6 +104,21 @@ private enum class SettingsPage {
     DOWNLOADS_ENGINE,
     PRIVACY_STORAGE
 }
+
+private val SettingsPage.title: String
+    get() = when (this) {
+        SettingsPage.ROOT -> "Settings"
+        SettingsPage.APPEARANCE -> "Appearance"
+        SettingsPage.THEME -> "Theme"
+        SettingsPage.PRESETS -> "Presets"
+        SettingsPage.CUSTOM_THEME -> "Make your own"
+        SettingsPage.LIQUID_GLASS -> "Liquid Glass"
+        SettingsPage.FONT -> "Font"
+        SettingsPage.LAYOUT -> "Layout & home"
+        SettingsPage.ADVANCED_APPEARANCE -> "Advanced appearance"
+        SettingsPage.DOWNLOADS_ENGINE -> "Downloads & Engine"
+        SettingsPage.PRIVACY_STORAGE -> "Privacy & Storage"
+    }
 
 // Convx-inspired squircle badge colors
 private val BadgePurple = Color(0xFFAF52DE)
@@ -149,15 +166,17 @@ fun SettingsScreen(
     onDefaultQualityChange: (String) -> Unit,
     onAutoPasteChange: (Boolean) -> Unit,
     onCornerRadiusChange: (Float) -> Unit,
-    onHighBlurChange: (Boolean) -> Unit,
     onResetAppearance: () -> Unit,
     onUpdateEngine: () -> Unit,
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit,
     onNavigateToTab: (AppTab) -> Unit,
-    contentPadding: PaddingValues
+    contentPadding: PaddingValues,
+    onTitleChange: (String) -> Unit = {}
 ) {
     var currentPage by remember { mutableStateOf(SettingsPage.ROOT) }
+
+    LaunchedEffect(currentPage) { onTitleChange(currentPage.title) }
 
     val goBack: () -> Unit = {
         currentPage = when (currentPage) {
@@ -262,7 +281,6 @@ fun SettingsScreen(
                 settings = settings,
                 onBack = goBack,
                 onCornerRadiusChange = onCornerRadiusChange,
-                onHighBlurChange = onHighBlurChange,
                 onResetAppearance = onResetAppearance,
                 contentPadding = contentPadding
             )
@@ -299,7 +317,7 @@ private fun SettingsRootPage(
     contentPadding: PaddingValues
 ) {
     val tokens = LocalVfTokens.current
-    SettingsScaffold(title = "Settings", onBack = null, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = null, contentPadding = contentPadding) {
         item {
             SettingsGroupCard {
                 SettingsRow(
@@ -378,7 +396,7 @@ private fun AppearanceHubPage(
     onOpen: (SettingsPage) -> Unit,
     contentPadding: PaddingValues
 ) {
-    SettingsScaffold(title = "Appearance", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         item {
             SectionHeader("Theme & colors")
             SettingsGroupCard {
@@ -463,7 +481,7 @@ private fun ThemePage(
     contentPadding: PaddingValues
 ) {
     val tokens = LocalVfTokens.current
-    SettingsScaffold(title = "Theme", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         item {
             SectionHeader("Accent color")
             GlassCard {
@@ -537,7 +555,7 @@ private fun PresetsPage(
     contentPadding: PaddingValues
 ) {
     val tokens = LocalVfTokens.current
-    SettingsScaffold(title = "Presets", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         items(APPEARANCE_PRESETS.size) { index ->
             val preset = APPEARANCE_PRESETS[index]
             val active = settings.useCustomAccent &&
@@ -609,7 +627,7 @@ private fun CustomThemePage(
     val secondaryHue = (primaryHue + gradientSpread) % 360f
     val secondaryColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(secondaryHue, saturation, 0.95f)))
 
-    SettingsScaffold(title = "Make your own", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         item {
             GlassCard(elevation = 10.dp) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -686,7 +704,7 @@ private fun LiquidGlassPage(
     val previewBackdrop = rememberLayerBackdrop()
     val swatchOptions = listOf(0L, 0xFF00E5FFL, 0xFFA855F7L, 0xFFFF2D55L, 0xFFA3E635L, 0xFFFFFFFFL)
 
-    SettingsScaffold(title = "Liquid Glass", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         // Live interactive preview banner powered by Convx's REAL AGSL RuntimeShader!
         item {
             Box(
@@ -737,22 +755,11 @@ private fun LiquidGlassPage(
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp)
-                            .convxLiquidGlass(
-                                backdrop = previewBackdrop,
+                            .liquidGlass(
+                                config = tokens.toGlassConfig(),
                                 shape = pillShape,
-                                enabled = tokens.glassEnabled,
-                                style = tokens.glassStyle,
-                                vibrancy = tokens.glassVibrancy,
-                                blurDp = tokens.glassBlurDp,
-                                lensHeight = tokens.glassLensHeight,
-                                lensAmount = tokens.glassLensAmount,
-                                chromaticAberration = tokens.glassChromaticAberration,
-                                depthEffect = tokens.glassDepthEffect,
-                                surfaceTint = tokens.glassSurfaceTint,
-                                surfaceOpacity = tokens.glassSurfaceOpacity,
-                                highlightColor = tokens.glassHighlightColor,
-                                highlightOpacity = tokens.glassHighlightOpacity,
-                                elevationDp = 12.dp
+                                backdrop = previewBackdrop,
+                                shadowRadius = 12.dp
                             )
                             .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -773,22 +780,11 @@ private fun LiquidGlassPage(
                     Box(
                         modifier = Modifier
                             .size(54.dp)
-                            .convxLiquidGlass(
-                                backdrop = previewBackdrop,
+                            .liquidGlass(
+                                config = tokens.toGlassConfig(),
                                 shape = CircleShape,
-                                enabled = tokens.glassEnabled,
-                                style = tokens.glassStyle,
-                                vibrancy = tokens.glassVibrancy,
-                                blurDp = tokens.glassBlurDp,
-                                lensHeight = tokens.glassLensHeight,
-                                lensAmount = tokens.glassLensAmount,
-                                chromaticAberration = tokens.glassChromaticAberration,
-                                depthEffect = tokens.glassDepthEffect,
-                                surfaceTint = tokens.glassSurfaceTint,
-                                surfaceOpacity = tokens.glassSurfaceOpacity,
-                                highlightColor = tokens.glassHighlightColor,
-                                highlightOpacity = tokens.glassHighlightOpacity,
-                                elevationDp = 12.dp
+                                backdrop = previewBackdrop,
+                                shadowRadius = 12.dp
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -798,25 +794,20 @@ private fun LiquidGlassPage(
             }
         }
 
-        // Quick Blur strength slider matching Convx
-        item {
-            LabeledSlider(
-                label = "Blur strength",
-                valueText = "${((settings.glassBlurDp / 30f) * 100).toInt()}%",
-                value = settings.glassBlurDp,
-                range = 0f..30f,
-                onValueChange = onBlurChange
-            )
-        }
-
         item {
             SectionHeader("Effects")
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LabeledSlider("Vibrancy", String.format(Locale.US, "%.1fx", settings.glassVibrancy), settings.glassVibrancy, 1f..3f, onVibrancyChange)
+                    LabeledSlider(
+                        "Vibrancy",
+                        String.format(Locale.US, "%.2f  (sat %.2fx)", settings.glassVibrancy, 1f + 0.5f * settings.glassVibrancy.coerceIn(0f, 2f)),
+                        settings.glassVibrancy,
+                        0f..2f,
+                        onVibrancyChange
+                    )
                     LabeledSlider("Blur Radius", "${settings.glassBlurDp.toInt()} dp", settings.glassBlurDp, 0f..30f, onBlurChange)
-                    LabeledSlider("Lens Refraction Height", "${(settings.glassLensHeight * 100).toInt()}%", settings.glassLensHeight, 0f..1f, onLensHeightChange)
-                    LabeledSlider("Lens Refraction Amount", "${(settings.glassLensAmount * 100).toInt()}%", settings.glassLensAmount, 0f..1f, onLensAmountChange)
+                    LabeledSlider("Lens Refraction Height", String.format(Locale.US, "%.2f", settings.glassLensHeight), settings.glassLensHeight, 0f..2f, onLensHeightChange)
+                    LabeledSlider("Lens Refraction Amount", String.format(Locale.US, "%.2f", settings.glassLensAmount), settings.glassLensAmount, 0f..2f, onLensAmountChange)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -837,11 +828,20 @@ private fun LiquidGlassPage(
                             QualityChip(st.label, settings.glassStyle == st, { onStyleChange(st) }, Modifier.weight(1f))
                         }
                     }
-                    LabeledSlider("Surface Opacity", "${(settings.glassSurfaceOpacity * 100).toInt()}%", settings.glassSurfaceOpacity, 0f..0.75f, onSurfaceOpacityChange)
+                    Text(
+                        text = when (settings.glassStyle) {
+                            GlassStyle.LIQUID -> "Blur + saturation + lens refraction + specular rim (Convx default)"
+                            GlassStyle.BLUR -> "Blur and saturation only, without refraction or rim"
+                            GlassStyle.TRANSPARENT -> "Translucent tint only, without backdrop capture or blur"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.muted
+                    )
+                    LabeledSlider("Surface Opacity", "${(settings.glassSurfaceOpacity * 100).toInt()}%", settings.glassSurfaceOpacity, 0f..1f, onSurfaceOpacityChange)
                     SwatchRow("Surface Tint", settings.glassSurfaceTintHex, swatchOptions, onSurfaceTintChange)
                     LabeledSlider("Selection Pill Opacity", "${(settings.glassPuckOpacity * 100).toInt()}%", settings.glassPuckOpacity, 0f..1f, onPuckOpacityChange)
                     SwatchRow("Selection Pill Color", settings.glassPuckColorHex, swatchOptions, onPuckColorChange)
-                    LabeledSlider("Highlight Opacity", "${(settings.glassHighlightOpacity * 100).toInt()}%", settings.glassHighlightOpacity, 0f..0.85f, onHighlightOpacityChange)
+                    LabeledSlider("Highlight Opacity", "${(settings.glassHighlightOpacity * 100).toInt()}%", settings.glassHighlightOpacity, 0f..1f, onHighlightOpacityChange)
                     SwatchRow("Highlight Color", settings.glassHighlightColorHex, swatchOptions, onHighlightColorChange)
                 }
             }
@@ -913,7 +913,7 @@ private fun FontPage(
     contentPadding: PaddingValues
 ) {
     val tokens = LocalVfTokens.current
-    SettingsScaffold(title = "Font", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         item {
             SettingsGroupCard {
                 AppFont.entries.forEachIndexed { idx, font ->
@@ -956,7 +956,7 @@ private fun LayoutPage(
     contentPadding: PaddingValues
 ) {
     val tokens = LocalVfTokens.current
-    SettingsScaffold(title = "Layout & home", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         item {
             SectionHeader("Card density")
             SettingsGroupCard {
@@ -1014,12 +1014,11 @@ private fun AdvancedAppearancePage(
     settings: AppSettings,
     onBack: () -> Unit,
     onCornerRadiusChange: (Float) -> Unit,
-    onHighBlurChange: (Boolean) -> Unit,
     onResetAppearance: () -> Unit,
     contentPadding: PaddingValues
 ) {
     val tokens = LocalVfTokens.current
-    SettingsScaffold(title = "Advanced appearance", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         item {
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1030,13 +1029,6 @@ private fun AdvancedAppearancePage(
 
         item {
             SettingsGroupCard {
-                ToggleRow(
-                    title = "High Blur Quality",
-                    subtitle = "Turn off on older devices to save battery",
-                    checked = settings.highBlurStrength,
-                    onCheckedChange = onHighBlurChange
-                )
-                GroupDivider()
                 SettingsRow(
                     icon = Icons.Rounded.RestartAlt,
                     badgeColor = BadgeRed,
@@ -1073,7 +1065,7 @@ private fun DownloadsEnginePage(
     val tokens = LocalVfTokens.current
     val qualities = listOf("4K", "1440p", "1080p", "720p", "480p", "360p", "MP3")
 
-    SettingsScaffold(title = "Downloads & Engine", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         item {
             SectionHeader("Preferred default quality")
             GlassCard {
@@ -1173,7 +1165,7 @@ private fun PrivacyStoragePage(
     onClearHistory: () -> Unit,
     contentPadding: PaddingValues
 ) {
-    SettingsScaffold(title = "Privacy & Storage", onBack = onBack, contentPadding = contentPadding) {
+    SettingsScaffold(onBack = onBack, contentPadding = contentPadding) {
         item {
             SectionHeader("Storage cleanup")
             SettingsGroupCard {
@@ -1210,7 +1202,6 @@ private fun PrivacyStoragePage(
 /* ── Reusable Convx UI Building Blocks ── */
 @Composable
 private fun SettingsScaffold(
-    title: String,
     onBack: (() -> Unit)?,
     contentPadding: PaddingValues,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
@@ -1247,13 +1238,7 @@ private fun SettingsScaffold(
                                 .size(18.dp)
                         )
                     }
-                    Spacer(Modifier.height(14.dp))
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = tokens.title
-                )
             }
         }
         content()

@@ -1,6 +1,7 @@
 package com.videofetch.app.ui.components
 
 import android.annotation.SuppressLint
+import android.view.LayoutInflater
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -42,8 +43,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
+import com.videofetch.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -53,13 +58,24 @@ import java.net.URL
 private const val PREVIEW_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
+private data class PreviewSession(
+    val player: ExoPlayer,
+    val source: MediaSource
+)
+
 private data class ResolvedPreview(
     val url: String,
     val headers: Map<String, String>,
     val statusCode: Int,
+    val isHls: Boolean = false,
     val useWebViewFallback: Boolean = false,
     val error: String? = null
 )
+
+private fun looksLikeHls(url: String): Boolean =
+    url.contains(".m3u8", ignoreCase = true) ||
+        url.contains("manifest.googlevideo.com", ignoreCase = true) ||
+        url.contains("hls_playlist", ignoreCase = true)
 
 /**
  * Inline video/audio preview player.
@@ -73,12 +89,14 @@ fun InlineVideoPreview(
     streamUrl: String,
     pageUrl: String,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    audioUrl: String? = null
 ) {
     val context = LocalContext.current
     var isBuffering by remember(streamUrl) { mutableStateOf(true) }
     var playerError by remember(streamUrl) { mutableStateOf<String?>(null) }
     var resolved by remember(streamUrl, pageUrl) { mutableStateOf<ResolvedPreview?>(null) }
+    var forceWebView by remember(streamUrl) { mutableStateOf(false) }
 
     val originReferer = remember(pageUrl) {
         runCatching {
@@ -104,8 +122,8 @@ fun InlineVideoPreview(
         }
     }
 
-    val useWebView = resolved?.useWebViewFallback == true
-    val player = remember(resolved) {
+    val useWebView = resolved?.useWebViewFallback == true || forceWebView
+    val session = remember(resolved) {
         val current = resolved ?: return@remember null
         if (current.useWebViewFallback) return@remember null
         val dataSourceFactory = DefaultHttpDataSource.Factory()
@@ -113,14 +131,30 @@ fun InlineVideoPreview(
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(current.headers)
 
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .build()
+        fun sourceFor(url: String, isHls: Boolean): MediaSource {
+            val item = MediaItem.fromUri(url)
+            return if (isHls || looksLikeHls(url)) {
+                HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+            } else {
+                ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+            }
+        }
+
+        val videoSource = sourceFor(current.url, current.isHls)
+        // YouTube-style DASH/HLS splits video and audio; merge the audio track for a complete preview.
+        val source: MediaSource = if (!audioUrl.isNullOrBlank() && audioUrl != current.url) {
+            MergingMediaSource(videoSource, sourceFor(audioUrl, looksLikeHls(audioUrl)))
+        } else {
+            videoSource
+        }
+
+        PreviewSession(ExoPlayer.Builder(context).build(), source)
     }
+    val player = session?.player
 
     DisposableEffect(player, resolved) {
         val p = player ?: return@DisposableEffect onDispose { }
-        val target = resolved?.url ?: return@DisposableEffect onDispose { p.release() }
+        val source = session?.source ?: return@DisposableEffect onDispose { p.release() }
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = (state == Player.STATE_BUFFERING)
@@ -128,7 +162,15 @@ fun InlineVideoPreview(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                val causeMsg = error.cause?.message?.take(140)
+                val cause = error.cause
+                val http403 = cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException &&
+                    cause.responseCode == 403
+                if (http403) {
+                    // CDN rejected ExoPlayer's request; retry with the WebView player.
+                    forceWebView = true
+                    return
+                }
+                val causeMsg = cause?.message?.take(140)
                 playerError = if (!causeMsg.isNullOrBlank()) {
                     "${error.errorCodeName}: $causeMsg"
                 } else {
@@ -137,7 +179,7 @@ fun InlineVideoPreview(
             }
         }
         p.addListener(listener)
-        p.setMediaItem(MediaItem.fromUri(target))
+        p.setMediaSource(source)
         p.prepare()
         p.playWhenReady = true
         onDispose {
@@ -160,7 +202,9 @@ fun InlineVideoPreview(
         } else if (player != null) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
+                    // Use the TextureView player layout: a SurfaceView renders black (or behind
+                    // the glass layers) when it sits inside Compose clip/RenderEffect layers.
+                    (LayoutInflater.from(ctx).inflate(R.layout.view_preview_player, null) as PlayerView).apply {
                         this.player = player
                         useController = true
                     }
@@ -285,9 +329,9 @@ private fun probePlayableStream(startUrl: String, refererCandidates: List<String
         }
     }
 
-    // If the CDN returned 403 to Java's HttpURLConnection (TLS/bot fingerprint),
+    // If the CDN returned 401/403 to Java's HttpURLConnection (TLS/bot fingerprint),
     // automatically hand off to the inline Chromium WebView HTML5 <video> player.
-    if (lastStatus == 403) {
+    if (lastStatus == 401 || lastStatus == 403) {
         return ResolvedPreview(
             url = startUrl,
             headers = emptyMap(),
@@ -296,13 +340,39 @@ private fun probePlayableStream(startUrl: String, refererCandidates: List<String
         )
     }
 
+    if (lastStatus == 404 || lastStatus == 410) {
+        return ResolvedPreview(
+            url = startUrl,
+            headers = emptyMap(),
+            statusCode = lastStatus,
+            error = "Video link expired or unavailable (HTTP $lastStatus). Fetch the video again."
+        )
+    }
+
+    if (lastStatus == 0) {
+        return ResolvedPreview(
+            url = startUrl,
+            headers = emptyMap(),
+            statusCode = 0,
+            error = "Could not reach the video server ($lastHost)."
+        )
+    }
+
+    // Other statuses (405, 416, 429, 5xx) can still play in ExoPlayer; let the player try.
     return ResolvedPreview(
         url = startUrl,
         headers = emptyMap(),
         statusCode = lastStatus,
-        error = "CDN rejected preview (HTTP $lastStatus from $lastHost)."
+        isHls = looksLikeHls(startUrl)
     )
 }
+
+private data class ProbeStep(
+    val code: Int,
+    val location: String?,
+    val cookies: String,
+    val contentType: String?
+)
 
 private fun followAndCheck(startUrl: String, referer: String?, maxHops: Int = 8): ResolvedPreview {
     var current = startUrl
@@ -321,14 +391,15 @@ private fun followAndCheck(startUrl: String, referer: String?, maxHops: Int = 8)
             }
             val code = conn.responseCode
             val loc = conn.getHeaderField("Location")
+            val contentType = conn.contentType
             val setCookies = conn.headerFields["Set-Cookie"]
                 ?.joinToString("; ") { it.substringBefore(";") }
                 .orEmpty()
             conn.disconnect()
-            Triple(code, loc, setCookies)
+            ProbeStep(code, loc, setCookies, contentType)
         }.getOrNull() ?: return ResolvedPreview(current, emptyMap(), 0)
 
-        val (code, loc, newCookies) = step
+        val (code, loc, newCookies, contentType) = step
         if (newCookies.isNotBlank()) {
             cookies = listOf(cookies, newCookies).filter { it.isNotBlank() }.joinToString("; ")
         }
@@ -341,12 +412,13 @@ private fun followAndCheck(startUrl: String, referer: String?, maxHops: Int = 8)
             if (!referer.isNullOrBlank()) put("Referer", referer)
             if (cookies.isNotBlank()) put("Cookie", cookies)
         }
-        return ResolvedPreview(current, headers, code)
+        val isHls = contentType?.contains("mpegurl", ignoreCase = true) == true || looksLikeHls(current)
+        return ResolvedPreview(current, headers, code, isHls = isHls)
     }
 
     val headers = buildMap {
         if (!referer.isNullOrBlank()) put("Referer", referer)
         if (cookies.isNotBlank()) put("Cookie", cookies)
     }
-    return ResolvedPreview(current, headers, 0)
+    return ResolvedPreview(current, headers, 0, isHls = looksLikeHls(current))
 }

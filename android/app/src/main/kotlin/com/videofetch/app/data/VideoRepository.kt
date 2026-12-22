@@ -56,18 +56,33 @@ class VideoRepository(private val context: Context) {
         val availableHeights = rawFormats.mapNotNull { it.height.takeIf { h -> h > 0 } }
         val maxHeight = availableHeights.maxOrNull() ?: 0
 
+        // Formats that carry both video and audio (single stream, best for preview).
+        val progressive = rawFormats.filter {
+            hasVideo(it) && hasAudio(it) && !it.url.isNullOrBlank()
+        }
+        // Video-only streams (YouTube DASH/HLS); preview needs a separate audio stream.
+        val videoOnly = rawFormats.filter {
+            hasVideo(it) && !hasAudio(it) && !it.url.isNullOrBlank()
+        }
+        val audioOnly = rawFormats.filter {
+            !hasVideo(it) && hasAudio(it) && !it.url.isNullOrBlank()
+        }
+
         for ((targetH, label) in tiers) {
             if (maxHeight > 0 && targetH > maxHeight + 40) continue
             val match = rawFormats
-                .filter { it.height in (targetH - 40)..(targetH + 40) && it.vcodec != "none" }
+                .filter { it.height in (targetH - 40)..(targetH + 40) && hasVideo(it) }
                 .maxByOrNull { it.fileSize }
                 ?: if (maxHeight == 0 && targetH == 720) rawFormats.firstOrNull() else null
 
             if (match != null || targetH == 720 && options.isEmpty()) {
-                val previewUrl = rawFormats
-                    .filter { it.vcodec != "none" && it.acodec != "none" && !it.url.isNullOrBlank() }
-                    .minByOrNull { kotlin.math.abs(it.height - targetH) }?.url
-                    ?: match?.url
+                val previewVideo = pickPreviewVideo(progressive, targetH)
+                    ?: pickPreviewVideo(videoOnly, targetH)
+                val previewAudio = if (previewVideo != null && hasAudio(previewVideo)) {
+                    null
+                } else {
+                    pickPreviewAudio(audioOnly)
+                }
 
                 options += VideoFormatOption(
                     id = "bestvideo[height<=${targetH}]+bestaudio/best[height<=${targetH}]/best",
@@ -77,12 +92,15 @@ class VideoRepository(private val context: Context) {
                     type = "video",
                     height = targetH,
                     fileSizeBytes = match?.fileSize ?: 0L,
-                    streamUrl = previewUrl
+                    streamUrl = previewVideo?.url ?: match?.url,
+                    previewAudioUrl = previewAudio?.url
                 )
             }
         }
 
         if (options.isEmpty()) {
+            val fallbackVideo = pickPreviewVideo(progressive + videoOnly, maxHeight)
+                ?: rawFormats.firstOrNull { !it.url.isNullOrBlank() }
             options += VideoFormatOption(
                 id = "best",
                 label = "Best",
@@ -90,12 +108,13 @@ class VideoRepository(private val context: Context) {
                 ext = "mp4",
                 type = "video",
                 height = maxHeight,
-                streamUrl = rawFormats.firstOrNull { !it.url.isNullOrBlank() }?.url
+                streamUrl = fallbackVideo?.url,
+                previewAudioUrl = if (fallbackVideo != null && hasAudio(fallbackVideo)) null else pickPreviewAudio(audioOnly)?.url
             )
         }
 
         // MP3 audio extraction option (via bundled FFmpeg)
-        val bestAudio = rawFormats.filter { it.acodec != "none" && it.vcodec == "none" }.maxByOrNull { it.abr }
+        val bestAudio = pickPreviewAudio(audioOnly) ?: audioOnly.maxByOrNull { it.abr }
         options += VideoFormatOption(
             id = "bestaudio/best",
             label = "MP3",
@@ -117,6 +136,44 @@ class VideoRepository(private val context: Context) {
             extractor = info.extractor ?: "generic",
             formats = options
         )
+    }
+
+    private fun hasVideo(f: com.yausername.youtubedl_android.mapper.VideoFormat): Boolean =
+        !f.vcodec.isNullOrBlank() && f.vcodec != "none"
+
+    private fun hasAudio(f: com.yausername.youtubedl_android.mapper.VideoFormat): Boolean =
+        !f.acodec.isNullOrBlank() && f.acodec != "none"
+
+    /** HLS playlists (YouTube's manifest.googlevideo.com URLs) need the HLS player path. */
+    private fun isHlsFormat(f: com.yausername.youtubedl_android.mapper.VideoFormat): Boolean {
+        val url = f.url ?: return false
+        return url.contains(".m3u8", ignoreCase = true) ||
+            url.contains("manifest.googlevideo.com", ignoreCase = true) ||
+            url.contains("hls_playlist", ignoreCase = true)
+    }
+
+    /** Prefer plain HTTPS streams over HLS for preview; HLS is only used when nothing else exists. */
+    private fun pickPreviewVideo(
+        candidates: List<com.yausername.youtubedl_android.mapper.VideoFormat>,
+        targetHeight: Int
+    ): com.yausername.youtubedl_android.mapper.VideoFormat? {
+        if (candidates.isEmpty()) return null
+        val direct = candidates.filterNot { isHlsFormat(it) }
+        val pool = direct.ifEmpty { candidates }
+        // Prefer H.264 (avc1): it plays on almost every Android device, while AV1/VP9 may
+        // play audio only (or fail) on devices without a decoder for them.
+        val avc = pool.filter { it.vcodec?.startsWith("avc", ignoreCase = true) == true }
+        val preferred = avc.ifEmpty { pool }
+        return preferred.minByOrNull { kotlin.math.abs(it.height - targetHeight) }
+    }
+
+    private fun pickPreviewAudio(
+        candidates: List<com.yausername.youtubedl_android.mapper.VideoFormat>
+    ): com.yausername.youtubedl_android.mapper.VideoFormat? {
+        if (candidates.isEmpty()) return null
+        val direct = candidates.filterNot { isHlsFormat(it) }
+        val pool = direct.ifEmpty { candidates }
+        return pool.maxByOrNull { it.abr }
     }
 
     suspend fun download(

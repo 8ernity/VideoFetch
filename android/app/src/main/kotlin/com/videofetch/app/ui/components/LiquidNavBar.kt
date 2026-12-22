@@ -43,7 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.videofetch.app.data.AppTab
-import com.videofetch.app.ui.backdrop.isRenderEffectSupported
+import com.videofetch.app.ui.glass.GlassComponent
+import com.videofetch.app.ui.glass.liquidGlass
+import com.videofetch.app.ui.glass.toGlassConfig
 import com.videofetch.app.ui.theme.GlassTokens
 import com.videofetch.app.ui.theme.LocalHazeState
 import com.videofetch.app.ui.theme.LocalLayerBackdrop
@@ -77,8 +79,9 @@ fun LiquidNavBar(
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     val capsuleShape = RoundedCornerShape(percent = 50)
 
-    val useRealLiquidGlass = tokens.glassEnabled && tokens.navBarGlassEnabled &&
-        layerBackdrop != null && isRenderEffectSupported()
+    val glassConfig = tokens.toGlassConfig()
+    val useRealLiquidGlass = layerBackdrop != null &&
+        glassConfig.isEnabledFor(GlassComponent.NAV_BAR)
 
     val barModifier = modifier
         .fillMaxWidth()
@@ -86,22 +89,11 @@ fun LiquidNavBar(
         .height(66.dp)
         .then(
             if (useRealLiquidGlass) {
-                Modifier.convxLiquidGlass(
-                    backdrop = layerBackdrop!!,
+                Modifier.liquidGlass(
+                    config = glassConfig,
                     shape = capsuleShape,
-                    enabled = true,
-                    style = tokens.glassStyle,
-                    vibrancy = tokens.glassVibrancy,
-                    blurDp = tokens.glassBlurDp,
-                    lensHeight = tokens.glassLensHeight,
-                    lensAmount = tokens.glassLensAmount,
-                    chromaticAberration = tokens.glassChromaticAberration,
-                    depthEffect = tokens.glassDepthEffect,
-                    surfaceTint = tokens.glassSurfaceTint,
-                    surfaceOpacity = tokens.glassSurfaceOpacity,
-                    highlightColor = tokens.glassHighlightColor,
-                    highlightOpacity = tokens.glassHighlightOpacity,
-                    elevationDp = 24.dp
+                    backdrop = layerBackdrop!!,
+                    shadowRadius = 22.dp
                 )
             } else {
                 val shadowColor = if (tokens.isDark) GlassTokens.ShadowDark else GlassTokens.ShadowLight

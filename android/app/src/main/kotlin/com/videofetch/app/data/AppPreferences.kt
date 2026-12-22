@@ -68,15 +68,15 @@ class AppPreferences(private val context: Context) {
             ambientOrbsEnabled = prefs[Keys.AMBIENT_ORBS] ?: true,
             glassStyle = GlassStyle.fromId(prefs[Keys.GLASS_STYLE] ?: GlassStyle.LIQUID.id),
             glassVibrancy = prefs[Keys.GLASS_VIBRANCY] ?: 2.0f,
-            glassBlurDp = prefs[Keys.GLASS_BLUR] ?: 4f,
+            glassBlurDp = prefs[Keys.GLASS_BLUR] ?: 3f,
             glassLensHeight = prefs[Keys.GLASS_LENS_HEIGHT] ?: 0.60f,
             glassLensAmount = prefs[Keys.GLASS_LENS_AMOUNT] ?: 0.69f,
-            glassChromaticAberration = prefs[Keys.GLASS_CHROMATIC] ?: true,
-            glassDepthEffect = prefs[Keys.GLASS_DEPTH] ?: true,
+            glassChromaticAberration = prefs[Keys.GLASS_CHROMATIC] ?: false,
+            glassDepthEffect = prefs[Keys.GLASS_DEPTH] ?: false,
             glassSurfaceTintHex = prefs[Keys.GLASS_SURFACE_TINT_HEX] ?: 0L,
-            glassSurfaceOpacity = prefs[Keys.GLASS_SURFACE_OPACITY] ?: if (dark) 0.15f else 0.40f,
+            glassSurfaceOpacity = prefs[Keys.GLASS_SURFACE_OPACITY] ?: if (dark) 0.50f else 0.40f,
             glassPuckColorHex = prefs[Keys.GLASS_PUCK_COLOR_HEX] ?: 0L,
-            glassPuckOpacity = prefs[Keys.GLASS_PUCK_OPACITY] ?: 0.80f,
+            glassPuckOpacity = prefs[Keys.GLASS_PUCK_OPACITY] ?: if (dark) 0.80f else 0.67f,
             glassHighlightColorHex = prefs[Keys.GLASS_HIGHLIGHT_COLOR_HEX] ?: 0L,
             glassHighlightOpacity = prefs[Keys.GLASS_HIGHLIGHT_OPACITY] ?: if (dark) 0.33f else 0.60f,
             glassAdaptiveContrast = prefs[Keys.GLASS_ADAPTIVE_CONTRAST] ?: true,
@@ -135,15 +135,15 @@ class AppPreferences(private val context: Context) {
     }
 
     suspend fun setGlassVibrancy(value: Float) = context.dataStore.edit {
-        it[Keys.GLASS_VIBRANCY] = value.coerceIn(1f, 3f)
+        it[Keys.GLASS_VIBRANCY] = value.coerceIn(0f, 2f)
     }
 
     suspend fun setGlassLensHeight(value: Float) = context.dataStore.edit {
-        it[Keys.GLASS_LENS_HEIGHT] = value.coerceIn(0f, 1f)
+        it[Keys.GLASS_LENS_HEIGHT] = value.coerceIn(0f, 2f)
     }
 
     suspend fun setGlassLensAmount(value: Float) = context.dataStore.edit {
-        it[Keys.GLASS_LENS_AMOUNT] = value.coerceIn(0f, 1f)
+        it[Keys.GLASS_LENS_AMOUNT] = value.coerceIn(0f, 2f)
     }
 
     suspend fun setGlassChromatic(enabled: Boolean) = context.dataStore.edit {
@@ -175,11 +175,11 @@ class AppPreferences(private val context: Context) {
     }
 
     suspend fun setGlassSurfaceOpacity(value: Float) = context.dataStore.edit {
-        it[Keys.GLASS_SURFACE_OPACITY] = value.coerceIn(0.04f, 0.75f)
+        it[Keys.GLASS_SURFACE_OPACITY] = value.coerceIn(0f, 1f)
     }
 
     suspend fun setGlassHighlightOpacity(value: Float) = context.dataStore.edit {
-        it[Keys.GLASS_HIGHLIGHT_OPACITY] = value.coerceIn(0f, 0.85f)
+        it[Keys.GLASS_HIGHLIGHT_OPACITY] = value.coerceIn(0f, 1f)
     }
 
     suspend fun setAppFont(font: AppFont) = context.dataStore.edit {

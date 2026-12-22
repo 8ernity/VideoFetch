@@ -9,7 +9,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +19,8 @@ import com.videofetch.app.data.AppFont
 import com.videofetch.app.data.AppSettings
 import com.videofetch.app.data.GlassStyle
 import com.videofetch.app.ui.backdrop.backdrops.LayerBackdrop
+import com.videofetch.app.ui.glass.GlassTintTokens
+import com.videofetch.app.ui.glass.glassContentColorFor
 import dev.chrisbanes.haze.HazeState
 
 @Immutable
@@ -128,41 +129,38 @@ fun VideoFetchTheme(
         else -> GlassTokens.SurfaceBaseLight
     }
 
-    val styleBlurMultiplier = when (settings.glassStyle) {
-        GlassStyle.LIQUID -> 1.0f
-        GlassStyle.FROSTED -> 2.4f
-        GlassStyle.CLEAR -> 0.45f
-    }
-    val effectiveBlur = ((settings.glassBlurDp * styleBlurMultiplier) *
-        if (settings.highBlurStrength) 1f else 0.55f).coerceIn(0f, 36f).dp
+    // Convx applies the blur radius directly; style only decides which effect stage runs.
+    val effectiveBlur = settings.glassBlurDp.coerceIn(0f, 100f).dp
 
+    // Convx default tint: #171717 on dark, #FBFBFB on light (0 = adaptive theme tint).
     val surfaceTint = if (settings.glassSurfaceTintHex != 0L) {
         Color(settings.glassSurfaceTintHex)
     } else if (isDark) {
-        Color.White
+        GlassTintTokens.DefaultSurfaceDark
     } else {
-        GlassTokens.SurfaceBaseLight
+        GlassTintTokens.DefaultSurfaceLight
     }
 
     val puckColor = if (settings.glassPuckColorHex != 0L) {
         Color(settings.glassPuckColorHex)
     } else if (isDark) {
-        Color(0xFF2E2E2E)
+        GlassTintTokens.DefaultPuckDark
     } else {
-        Color(0xFFD1D1D1)
+        GlassTintTokens.DefaultPuckLight
     }
 
     val highlightColor = if (settings.glassHighlightColorHex != 0L) {
         Color(settings.glassHighlightColorHex)
+    } else if (isDark) {
+        GlassTintTokens.DefaultHighlightDark
     } else {
         Color.White
     }
 
-    // Convx adaptive contrast: composite tint over background luminance
+    // Convx adaptive contrast: pick readable text from the tint composited over the background.
     val alpha = settings.glassSurfaceOpacity.coerceIn(0f, 1f)
-    val blendedLuminance = bgColor.luminance() * (1f - alpha) + surfaceTint.luminance() * alpha
     val glassContentColor = if (settings.glassAdaptiveContrast) {
-        if (blendedLuminance > 0.52f) Color(0xFF1A1A1A) else Color.White
+        glassContentColorFor(bgColor, surfaceTint, alpha)
     } else {
         if (isDark) Color.White else Color(0xFF1A1A1A)
     }

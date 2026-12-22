@@ -26,11 +26,15 @@ enum class AppFont(val id: String, val label: String, val sample: String) {
 
 enum class GlassStyle(val id: String, val label: String) {
     LIQUID("liquid", "Liquid"),
-    FROSTED("frosted", "Frosted"),
-    CLEAR("clear", "Clear");
+    BLUR("blur", "Blur"),
+    TRANSPARENT("transparent", "Transparent");
 
     companion object {
-        fun fromId(id: String): GlassStyle = entries.firstOrNull { it.id == id } ?: LIQUID
+        fun fromId(id: String): GlassStyle = when (id) {
+            "frosted" -> BLUR
+            "clear" -> TRANSPARENT
+            else -> entries.firstOrNull { it.id == id } ?: LIQUID
+        }
     }
 }
 
@@ -141,7 +145,9 @@ data class VideoFormatOption(
     val type: String, // "video" or "audio"
     val height: Int = 0,
     val fileSizeBytes: Long = 0L,
-    val streamUrl: String? = null
+    val streamUrl: String? = null,
+    // Separate audio stream used for preview when the video stream has no audio (e.g. YouTube DASH/HLS)
+    val previewAudioUrl: String? = null
 ) {
     val isAudio: Boolean get() = type == "audio"
 }
@@ -197,13 +203,13 @@ data class AppSettings(
     val ambientOrbsEnabled: Boolean = true,
     val glassStyle: GlassStyle = GlassStyle.LIQUID,
     val glassVibrancy: Float = 2.0f,
-    val glassBlurDp: Float = 4f,
+    val glassBlurDp: Float = 3f,
     val glassLensHeight: Float = 0.60f,
     val glassLensAmount: Float = 0.69f,
-    val glassChromaticAberration: Boolean = true,
-    val glassDepthEffect: Boolean = true,
+    val glassChromaticAberration: Boolean = false,
+    val glassDepthEffect: Boolean = false,
     val glassSurfaceTintHex: Long = 0L, // 0 = adaptive theme tint
-    val glassSurfaceOpacity: Float = 0.15f,
+    val glassSurfaceOpacity: Float = 0.50f,
     val glassPuckColorHex: Long = 0L, // 0 = adaptive theme puck
     val glassPuckOpacity: Float = 0.80f,
     val glassHighlightColorHex: Long = 0L, // 0 = default white

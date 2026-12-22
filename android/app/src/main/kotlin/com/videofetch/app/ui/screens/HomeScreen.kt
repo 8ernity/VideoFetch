@@ -102,34 +102,6 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header
-        item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = tokens.accent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = "VideoFetch",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = tokens.title
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Standalone Liquid Glass Downloader · 1000+ sites",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.muted
-                )
-            }
-        }
-
         // URL Input Glass Card
         item {
             GlassCard(elevation = 16.dp) {
@@ -290,6 +262,7 @@ fun HomeScreen(
                 VideoMetadataCard(
                     info = info,
                     previewStreamUrl = state.selectedFormat?.streamUrl,
+                    previewAudioUrl = state.selectedFormat?.previewAudioUrl,
                     isPlaying = showPreview,
                     onTogglePlay = { showPreview = !showPreview }
                 )
@@ -353,6 +326,7 @@ fun HomeScreen(
 private fun VideoMetadataCard(
     info: VideoInfo,
     previewStreamUrl: String?,
+    previewAudioUrl: String?,
     isPlaying: Boolean,
     onTogglePlay: () -> Unit
 ) {
@@ -372,6 +346,7 @@ private fun VideoMetadataCard(
                     InlineVideoPreview(
                         streamUrl = previewStreamUrl,
                         pageUrl = info.url,
+                        audioUrl = previewAudioUrl,
                         onDismiss = onTogglePlay
                     )
                 } else {

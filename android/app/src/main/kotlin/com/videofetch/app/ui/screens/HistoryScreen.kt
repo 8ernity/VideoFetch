@@ -70,18 +70,11 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "History",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = tokens.title
-                    )
-                    Text(
-                        text = "${history.size} saved items",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.muted
-                    )
-                }
+                Text(
+                    text = "${history.size} saved items",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.muted
+                )
                 if (history.isNotEmpty()) {
                     Text(
                         text = "Clear all",

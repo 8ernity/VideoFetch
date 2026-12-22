@@ -70,13 +70,6 @@ fun HelpScreen(contentPadding: PaddingValues) {
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Column {
-                Text("Help & FAQ", style = MaterialTheme.typography.headlineLarge, color = tokens.title)
-                Text("Everything you need to know", style = MaterialTheme.typography.bodyMedium, color = tokens.muted)
-            }
-        }
-
         itemsIndexed(FAQ_ITEMS) { idx, item ->
             val isOpen = expandedIndex == idx
             GlassCard(

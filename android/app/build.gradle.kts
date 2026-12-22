@@ -96,6 +96,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.media3.common)
+    implementation(libs.media3.exoplayer.hls)
 
     // Convx-inspired frosted / liquid glass blur engine
     implementation(libs.haze)
